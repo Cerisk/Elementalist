@@ -2,7 +2,7 @@ extends Node2D
 ## The arena: owns the player, ally, enemies, wave spawning, terrain,
 ## and shared helper functions abilities call (damage_area, spawn_*, delay...).
 
-signal exit_to_menu
+signal pause_requested ## Pause key ("back" action) pressed; main.gd opens the pause menu
 
 const Player = preload("res://scripts/player.gd")
 const Ally = preload("res://scripts/ally.gd")
@@ -13,6 +13,8 @@ const Effect = preload("res://scripts/effect.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Rock = preload("res://scripts/rock.gd")
 const View = preload("res://scripts/view.gd")
+const ArenaTheme = preload("res://scripts/arena_theme.gd")
+const ThemeFX = preload("res://scripts/theme_fx.gd")
 
 ## Each wave = enemy kind -> count. Extend freely.
 const WAVES := [
@@ -22,10 +24,12 @@ const WAVES := [
 ]
 
 var element_id := "fire"
+var mode := "survival" ## "single" | "survival" | "multi" - main.gd uses it to decide if pausing freezes
 var autotest := false
-## Arena in GROUND units. On screen y is squashed by View.DEPTH (0.8),
-## so this 650-tall ground area appears ~520 px tall (screen y 96..616).
-var arena := Rect2(40, 120, 1200, 650)
+## Arena in GROUND units. On screen y is squashed by View.DEPTH (0.8), so this 585-tall
+## ground area appears ~468 px tall (screen y 152..620); the band above it shows the stage backdrop.
+var arena := Rect2(40, 190, 1200, 585)
+var theme # arena_theme.gd - the stage look for this run (picked from the hero's element)
 var obstacles: Array = [] # rock.gd nodes (boulders + Earth walls)
 var player
 var ally
@@ -47,9 +51,14 @@ func _ready() -> void:
 	# 3/4 view: squash the ground plane and depth-sort children by their y (feet)
 	scale = Vector2(1.0, View.DEPTH)
 	y_sort_enabled = true
-	# a few permanent rocks so terrain matters
+	# stage theme for this element (backdrop + floor drawn in _draw, animation in a ThemeFX node)
+	theme = ArenaTheme.new(element_id, arena)
+	var fx = ThemeFX.new()
+	fx.theme = theme
+	add_child(fx)
+	# a few permanent rocks so terrain matters (styled to match the stage)
 	for p in [Vector2(400, 310), Vector2(880, 600), Vector2(640, 690), Vector2(980, 290), Vector2(290, 640)]:
-		add_obstacle(p, 28.0, -1.0)
+		add_obstacle(p, 28.0, -1.0, theme.rock_style())
 
 	player = Player.new()
 	player.setup(self, element_id)
@@ -67,6 +76,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.world = self
 	layer.add_child(hud)
+	hud.banner(theme.display_name(), theme.banner_color(), 2.0)
 
 
 func _process(delta: float) -> void:
@@ -99,9 +109,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("restart"):
 		var w = load("res://scripts/world.gd").new()
 		w.element_id = element_id
+		w.mode = mode
 		get_parent().start_world(w)
-	elif event.is_action_pressed("back"):
-		exit_to_menu.emit()
+	elif event.is_action_pressed("back") or (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE):
+		# Pause: the bound key (Options > Controls > Back / Pause) and Esc always work
+		get_viewport().set_input_as_handled()
+		pause_requested.emit()
 
 
 func _start_wave(i: int) -> void:
@@ -196,12 +209,12 @@ func resolve_position(ent) -> void:
 
 ## Damage + status to every target of `target_team` ("enemy"/"friendly") in a circle.
 func damage_area(center: Vector2, r: float, dmg: float, target_team := "enemy", knockback := 0.0,
-		stun := 0.0, slow := 0.0, slow_time := 0.0, burn_dps := 0.0, burn_time := 0.0) -> int:
+		stun := 0.0, slow := 0.0, slow_time := 0.0, burn_dps := 0.0, burn_time := 0.0, kindle := true) -> Array:
 	var list := enemies() if target_team == "enemy" else friendlies()
-	var hits := 0
+	var hits := []
 	for t in list:
 		if t.position.distance_to(center) <= r + t.radius:
-			hits += 1
+			hits.append(t)
 			t.take_damage(dmg, center, knockback)
 			if t.dead:
 				continue
@@ -209,7 +222,7 @@ func damage_area(center: Vector2, r: float, dmg: float, target_team := "enemy", 
 			if slow > 0.0: t.apply_slow(slow, slow_time)
 			if burn_dps > 0.0: t.apply_burn(burn_dps, burn_time)
 	# Fire passive: everything Fire hits burns
-	if target_team == "enemy" and element_id == "fire" and burn_dps <= 0.0:
+	if kindle and target_team == "enemy" and element_id == "fire" and burn_dps <= 0.0:
 		for t in list:
 			if not t.dead and t.position.distance_to(center) <= r + t.radius:
 				t.apply_burn(3.0, 2.0)
@@ -242,9 +255,10 @@ func spawn_text(pos: Vector2, txt: String, color: Color, lift := 70.0) -> void:
 
 
 ## Adds a rock pillar/boulder. life = -1 for permanent terrain.
-func add_obstacle(pos: Vector2, r: float, life: float) -> void:
+func add_obstacle(pos: Vector2, r: float, life: float, style := "") -> void:
 	var rock = Rock.new()
 	rock.setup(self, pos, r, life)
+	rock.style = style
 	add_child(rock)
 	obstacles.append(rock)
 	for n in enemies() + friendlies():
@@ -268,6 +282,10 @@ func ability_used(el_id: String, slot: String) -> void:
 	stats[key] = stats.get(key, 0) + 1
 
 
+func ability_cancelled(_el_id: String) -> void:
+	stats["cancelled"] = stats.get("cancelled", 0) + 1
+
+
 func on_enemy_killed(e) -> void:
 	kills += 1
 	score += Enemy.TYPES[e.kind]["score"]
@@ -279,40 +297,7 @@ func on_player_died() -> void:
 	hud.banner("DEFEATED", Color(1, 0.3, 0.3), 999.0)
 
 
-# =========================================================== drawing (floor + back wall)
+# =========================================================== drawing (stage)
 
 func _draw() -> void:
-	# back wall (stands up from the top edge of the arena, drawn in screen units)
-	var wall_h := 46.0 / View.DEPTH
-	var wall := Rect2(arena.position.x, arena.position.y - wall_h, arena.size.x, wall_h)
-	draw_rect(wall, Color(0.30, 0.28, 0.30))
-	var bh := 12.0 / View.DEPTH
-	var row := 0
-	var y := wall.position.y
-	while y < arena.position.y - 1.0:
-		var off := 0.0 if row % 2 == 0 else 24.0
-		var x := wall.position.x - off
-		while x < wall.end.x:
-			draw_rect(Rect2(max(x, wall.position.x), y, min(46.0, wall.end.x - max(x, wall.position.x)), bh - 2.0 / View.DEPTH), Color(0.38, 0.35, 0.37))
-			x += 48.0
-		y += bh
-		row += 1
-	draw_rect(Rect2(wall.position.x, wall.position.y - 3, wall.size.x, 6), Color(0.5, 0.47, 0.48))
-	# floor: checkered stone tiles - on the squashed ground they read as a tilted floor
-	var tile := 50.0
-	var ty := arena.position.y
-	var j := 0
-	while ty < arena.end.y:
-		var tx := arena.position.x
-		var i := 0
-		while tx < arena.end.x:
-			var c := Color(0.22, 0.25, 0.20) if (i + j) % 2 == 0 else Color(0.20, 0.23, 0.18)
-			draw_rect(Rect2(tx, ty, min(tile, arena.end.x - tx), min(tile, arena.end.y - ty)), c)
-			tx += tile
-			i += 1
-		ty += tile
-		j += 1
-	# shadow cast by the back wall + front ledge
-	draw_rect(Rect2(arena.position.x, arena.position.y, arena.size.x, 18), Color(0, 0, 0, 0.25))
-	draw_rect(arena, Color(0.45, 0.45, 0.4, 0.7), false, 3.0)
-	draw_rect(Rect2(arena.position.x, arena.end.y, arena.size.x, 16.0 / View.DEPTH), Color(0.15, 0.14, 0.15))
+	theme.draw_static(self) # backdrop, surroundings, floor, decorations (scripts/arena_theme.gd)

@@ -9,6 +9,52 @@ extends RefCounted
 
 const ORDER := ["earth", "fire", "water", "wind"]
 
+## BASIC ATTACK RANGES - every class's left-click reach is BASE_RANGE x its "range_mult".
+## Earth is the standard (x1.0). Change BASE_RANGE to scale every class at once.
+const BASE_RANGE := 85.0
+## Air's launch speed; the other projectile speeds are defined relative to it.
+const AIR_SPEED := 900.0
+
+static func attack_range(id: String) -> float:
+	return BASE_RANGE * DATA[id]["attack"]["range_mult"]
+
+
+## CASTING - CORE MECHANIC: you can't move and cast at the same time.
+##  * Every ability has a wind-up ("cast", seconds) before it takes effect. You must be standing
+##    still to START one (otherwise "Stand still to cast" and nothing is spent).
+##  * Pressing any movement key while an ability is winding up, while dodging/dashing, or while
+##    channeling CANCELS it - the Aether is still spent and the ability still goes on cooldown.
+##  * Being stunned also interrupts casts and channels.
+##  * Abilities with "channel" (Healing Spring) keep working only while you stay still.
+##  * Enemies and the ally follow the same rule: they stop and telegraph before attacking.
+## Set block_start_while_moving = false for the strict version (pressing an ability while moving
+## starts it and immediately cancels it, spending the Aether).
+const CASTING := {"block_start_while_moving": true}
+
+static func cast_time(id: String, slot: String) -> float:
+	return DATA[id][slot].get("cast", 0.0)
+
+
+## AETHER - the energy every hero spends on abilities (see the project lore: Aether is the
+## "fifth element", the medium through which each element's power is channelled).
+## Same for all classes for now. To give one class different numbers later, add e.g.
+##   "aether": {"max": 120.0, "regen": 1.5, "costs": {"skill_1": 15.0}}
+## to its DATA entry - anything it doesn't override falls back to these defaults.
+const AETHER := {
+	"max": 100.0, # pool size (heroes start full)
+	"regen": 1.0, # per second
+	"costs": {"attack": 2.0, "skill_1": 20.0, "skill_2": 20.0, "dodge": 3.0},
+}
+
+static func aether_max(id: String) -> float:
+	return DATA[id].get("aether", {}).get("max", AETHER["max"])
+
+static func aether_regen(id: String) -> float:
+	return DATA[id].get("aether", {}).get("regen", AETHER["regen"])
+
+static func aether_cost(id: String, slot: String) -> float:
+	return DATA[id].get("aether", {}).get("costs", {}).get(slot, AETHER["costs"][slot])
+
 const DATA := {
 	"earth": {
 		"name": "Earth",
@@ -24,13 +70,13 @@ const DATA := {
 		"move_speed": 150.0,
 		"defense": 0.30, # 30% damage reduction
 		"passive": "Stalwart - takes 30% less damage and cannot be knocked back.",
-		"attack": {"name": "Boulder Smash", "desc": "Heavy melee cone that knocks enemies back.",
-			"cooldown": 0.75, "damage": 34.0, "range": 85.0, "half_angle_deg": 65.0, "knockback": 280.0},
-		"skill_1": {"name": "Fissure", "desc": "A line of erupting spikes that stuns everything it touches.",
+		"attack": {"cast": 0.30, "name": "Boulder Smash", "desc": "Heavy melee cone that knocks enemies back.",
+			"cooldown": 0.75, "damage": 34.0, "range_mult": 1.0, "half_angle_deg": 65.0, "knockback": 280.0},
+		"skill_1": {"cast": 0.45, "name": "Fissure", "desc": "A line of erupting spikes that stuns everything it touches.",
 			"cooldown": 5.0, "damage": 22.0, "segments": 7, "spacing": 45.0, "radius": 34.0, "stun": 1.6},
-		"skill_2": {"name": "Stone Wall", "desc": "Raise a wall of rock that blocks enemies and their projectiles.",
+		"skill_2": {"cast": 0.50, "name": "Stone Wall", "desc": "Raise a wall of rock that blocks enemies and their projectiles.",
 			"cooldown": 8.0, "rocks": 7, "rock_radius": 15.0, "duration": 7.0, "damage": 12.0},
-		"dodge": {"name": "Rock Roll", "desc": "Short, sturdy roll.", "cooldown": 1.2, "distance": 100.0, "duration": 0.25},
+		"dodge": {"cast": 0.0, "name": "Rock Roll", "desc": "Short, sturdy roll.", "cooldown": 1.2, "distance": 100.0, "duration": 0.25},
 	},
 	"wind": {
 		"name": "Wind",
@@ -46,13 +92,15 @@ const DATA := {
 		"move_speed": 265.0,
 		"defense": 0.0,
 		"passive": "Slipstream - fastest movement and the shortest dodge cooldown.",
-		"attack": {"name": "Wind Blades", "desc": "Hold to fire a rapid stream of light blades.",
-			"cooldown": 0.11, "damage": 7.0, "speed": 720.0, "life": 0.7, "spread": 0.07},
-		"skill_1": {"name": "Gale Burst", "desc": "Shockwave that REFLECTS enemy projectiles and SUPERCHARGES ally projectiles.",
+		"attack": {"cast": 0.10, "name": "Wind Blades", "desc": "Hold to fire a rapid stream of light blades.",
+			"cooldown": 0.11, "damage": 7.0, "range_mult": 2.0, "spread": 0.07,
+			# launches at full AIR_SPEED (fastest in the game) and slows to 40% by the end of its range
+			"speed_start_mult": 1.0, "speed_end_mult": 0.4},
+		"skill_1": {"cast": 0.20, "name": "Gale Burst", "desc": "Shockwave that REFLECTS enemy projectiles and SUPERCHARGES ally projectiles.",
 			"cooldown": 4.0, "radius": 170.0, "damage": 8.0, "knockback": 380.0, "reflect_mult": 1.6, "boost_mult": 1.6},
-		"skill_2": {"name": "Tailwind", "desc": "For 6s, all friendly projectiles home in, ally fires 2x faster, you move 30% faster.",
+		"skill_2": {"cast": 0.35, "name": "Tailwind", "desc": "For 6s, all friendly projectiles home in, ally fires 2x faster, you move 30% faster.",
 			"cooldown": 11.0, "duration": 6.0},
-		"dodge": {"name": "Zephyr Dash", "desc": "Long, very fast dash.", "cooldown": 0.6, "distance": 200.0, "duration": 0.16},
+		"dodge": {"cast": 0.0, "name": "Zephyr Dash", "desc": "Long, very fast dash.", "cooldown": 0.6, "distance": 200.0, "duration": 0.16},
 	},
 	"water": {
 		"name": "Water",
@@ -69,14 +117,16 @@ const DATA := {
 		"defense": 0.1,
 		"passive": "Flow - regenerate 3 HP/s while moving.",
 		"passive_regen": 3.0,
-		"attack": {"name": "Water Lash", "desc": "Piercing water bolt that slows.",
-			"cooldown": 0.35, "damage": 14.0, "speed": 540.0, "life": 0.8, "slow": 0.35, "slow_time": 1.2},
-		"skill_1": {"name": "Tidal Surge", "desc": "Surge forward, crashing through enemies; leaves a healing pool.",
+		"attack": {"cast": 0.18, "name": "Water Lash", "desc": "Piercing water bolt that slows.",
+			"cooldown": 0.35, "damage": 14.0, "range_mult": 2.5, "slow": 0.35, "slow_time": 1.2,
+			# starts at 0.8x Air's speed and accelerates to 1.1x Air's speed at the end of its range
+			"speed_start_mult": 0.8, "speed_end_mult": 1.1},
+		"skill_1": {"cast": 0.25, "name": "Tidal Surge", "desc": "Surge forward, crashing through enemies; leaves a healing pool.",
 			"cooldown": 5.0, "distance": 240.0, "duration": 0.22, "damage": 26.0, "knockback": 220.0,
 			"pool_radius": 70.0, "pool_heal": 10.0, "pool_time": 4.0},
-		"skill_2": {"name": "Healing Spring", "desc": "Spring that heals allies, grants a shield and slows enemies inside.",
+		"skill_2": {"cast": 0.40, "channel": 3.5, "name": "Healing Spring", "desc": "Channel a spring that heals allies, shields and slows enemies while you stand still.",
 			"cooldown": 10.0, "radius": 130.0, "heal": 22.0, "duration": 3.5, "shield": 30.0, "slow": 0.35},
-		"dodge": {"name": "Flowing Step", "desc": "Smooth, medium slide.", "cooldown": 0.9, "distance": 135.0, "duration": 0.2},
+		"dodge": {"cast": 0.0, "name": "Flowing Step", "desc": "Smooth, medium slide.", "cooldown": 0.9, "distance": 135.0, "duration": 0.2},
 	},
 	"fire": {
 		"name": "Fire",
@@ -91,16 +141,18 @@ const DATA := {
 		"max_hp": 75.0,
 		"move_speed": 210.0,
 		"defense": -0.2, # takes 20% MORE damage
-		"passive": "Kindling - every hit sets enemies ablaze. Takes 20% extra damage.",
-		"attack": {"name": "Fireball", "desc": "Fireball that explodes in an area on impact.",
-			"cooldown": 0.45, "damage": 18.0, "speed": 480.0, "life": 0.9, "explode_radius": 55.0,
-			"burn_dps": 4.0, "burn_time": 2.0},
-		"skill_1": {"name": "Flame Nova", "desc": "Erupt in a ring of fire around yourself.",
+		"passive": "Kindling - fireballs scorch (+10% over 0.75s, stacks); skills burn. Takes 20% more damage.",
+		"attack": {"cast": 0.22, "name": "Fireball", "desc": "Fireball that explodes in an area on impact.",
+			"cooldown": 0.45, "damage": 18.0, "range_mult": 1.5, "explode_radius": 55.0,
+			# slowest projectile (constant 1/3 of Air's speed); every hit adds a stacking DoT
+			# worth +10% of the hit's damage over 0.75 s
+			"speed_start_mult": 0.33, "speed_end_mult": 0.33, "dot_frac": 0.10, "dot_time": 0.75},
+		"skill_1": {"cast": 0.40, "name": "Flame Nova", "desc": "Erupt in a ring of fire around yourself.",
 			"cooldown": 5.0, "radius": 150.0, "damage": 42.0, "knockback": 200.0, "burn_dps": 6.0, "burn_time": 3.0},
-		"skill_2": {"name": "Meteor", "desc": "Call down a meteor at the cursor. Huge damage, leaves burning ground.",
+		"skill_2": {"cast": 0.55, "name": "Meteor", "desc": "Call down a meteor at the cursor. Huge damage, leaves burning ground.",
 			"cooldown": 9.0, "range": 420.0, "delay": 0.9, "radius": 120.0, "damage": 85.0, "stun": 0.4,
 			"ground_radius": 90.0, "ground_dps": 18.0, "ground_time": 3.5},
-		"dodge": {"name": "Blink", "desc": "Instant teleport; leaves a burst of flame behind.",
+		"dodge": {"cast": 0.12, "name": "Blink", "desc": "Instant teleport; leaves a burst of flame behind.",
 			"cooldown": 1.4, "distance": 160.0, "damage": 10.0},
 	},
 }

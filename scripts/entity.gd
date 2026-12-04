@@ -24,6 +24,7 @@ var slow_t := 0.0
 var slow_amt := 0.0
 var burn_t := 0.0
 var burn_dps := 0.0
+var dots: Array = [] # stacking damage-over-time instances: {"dps": float, "t": seconds left}
 var knock := Vector2.ZERO
 var flash_t := 0.0
 var invuln_t := 0.0
@@ -78,6 +79,13 @@ func apply_slow(amount: float, t: float) -> void:
 	slow_t = max(slow_t, t)
 
 
+## Stacking DoT: deals exactly `total` damage spread over `duration` seconds (each call stacks).
+func apply_dot(total: float, duration: float) -> void:
+	if dead or duration <= 0.0:
+		return
+	dots.append({"dps": total / duration, "t": duration})
+
+
 func apply_burn(dps: float, t: float) -> void:
 	burn_dps = max(burn_dps, dps)
 	burn_t = max(burn_t, t)
@@ -90,6 +98,15 @@ func status_tick(delta: float) -> float:
 	if burn_t > 0.0:
 		burn_t -= delta
 		hp -= burn_dps * delta * (1.0 - defense)
+		if hp <= 0.0:
+			hp = 0.0
+			die()
+			return 0.0
+	if not dots.is_empty():
+		for d in dots:
+			hp -= d["dps"] * minf(delta, d["t"]) * (1.0 - defense)
+			d["t"] -= delta
+		dots = dots.filter(func(d): return d["t"] > 0.0)
 		if hp <= 0.0:
 			hp = 0.0
 			die()
@@ -116,7 +133,7 @@ func draw_ground_layer() -> void:
 		draw_arc(Vector2.ZERO, radius + 7, 0, TAU, 40, Color(0.6, 0.9, 1.0, 0.9), 3.0)
 	if slow_t > 0.0:
 		draw_arc(Vector2.ZERO, radius + 3, 0, TAU, 32, Color(0.4, 0.6, 1.0, 0.8), 2.0)
-	if burn_t > 0.0:
+	if burn_t > 0.0 or not dots.is_empty():
 		draw_arc(Vector2.ZERO, radius + 4, 0, TAU, 32, Color(1.0, 0.5, 0.1, 0.6 + 0.4 * sin(Time.get_ticks_msec() / 60.0)), 2.5)
 
 

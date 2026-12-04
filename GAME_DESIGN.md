@@ -26,7 +26,25 @@ includes an AI Penguin Engineer ally so those mechanics are already testable.
 
 ---
 
-## 2. What the demo contains (v0.3)
+## 2. What the demo contains (v0.8)
+
+- **CORE MECHANIC - move OR cast, never both** (see section 3, "Casting"). Every ability has a wind-up;
+  you must stand still to start it, and moving during a wind-up, dodge/dash or channel cancels it
+  (Aether + cooldown still spent). Enemies and the ally obey the same rule with telegraphed wind-ups.
+
+- **Aether resource** for every hero (see section 3): 100 pool, starts full, regenerates 1/s; basic attack 2,
+  skills 20 each, dodge 3. Bar under the HP bar; costs shown on the ability slots.
+
+- **Themed Survival stages** (`scripts/arena_theme.gd` + `scripts/theme_fx.gd`), picked from the hero's element:
+  | Element | Stage | Floor | Surroundings / backdrop | Obstacles | Animated |
+  |---|---|---|---|---|---|
+  | Earth | Sunbaked Canyon | ochre sand, cracks, pebbles, dry brush | canyon strata; desert sky, sun, mountains, mesas | striped sandstone boulders | drifting dust |
+  | Wind | Cloudtop Sanctuary | fluffy cloud island, wind sigil | open sky, floating isles, cloud sea | broken marble columns on cloud puffs | wind streaks, drifting clouds |
+  | Water | Tidepool Shore | beach sand, tide pools, shells, starfish, seaweed | ocean, sea stacks, lighthouse | barnacled sea rocks with seaweed + foam | pool shimmer, waves, shoreline foam |
+  | Fire | Molten Caldera | basalt, glowing lava cracks, magma pools, obsidian shards | lava sea with crust plates; volcano with lava streams | obsidian boulders with lava cracks | pulsing lava glow, rising embers |
+  All procedural (no image files), fixed random seed per stage. The stage name shows as a banner when the
+  run starts and in the pause menu. Arena is now `Rect2(40, 190, 1200, 585)` (ground units) so the top of
+  the screen shows each stage's backdrop. Decorations are visual only (no gameplay effect yet).
 
 - **Main menu** on launch (`scripts/title_menu.gd`), background `assets/ui/main_menu_bg.png` (the four
   heroes walking their elemental paths toward the shadowed spire). Options:
@@ -35,9 +53,34 @@ includes an AI Penguin Engineer ally so those mechanics are already testable.
   | Single Player | not implemented (shows "coming soon") |
   | Survival | opens the character select -> 3-wave arena (the current demo) |
   | Multiplayer | not implemented (shows "coming soon") |
-  | Options | not implemented (shows "coming soon") |
+  | Options | opens the Options menu (Display / Audio / Controls) |
   | Exit | quits the game |
-  Screen flow: main menu -> character select -> game; **Esc** goes back one step.
+  Screen flow: main menu -> character select -> game; **Esc** goes back one step on menus and opens the
+  pause menu in game.
+- **Pause menu** (`scripts/pause_menu.gd`), opened in-game with the Pause key (Options > Controls >
+  Back / Pause, Esc by default; Esc always works too). Same look as the main menu. The SAME three options in
+  every mode: **Resume Game** (unfreeze) / **Options** (opens the Options screen over the frozen game, Back
+  returns to the pause menu) / **Return to Main Menu** (asks "Progress in this run will be lost" - Yes/No,
+  defaults to No). Freezing is per mode via `MODE_FREEZES` in `main.gd`: Single Player and Survival freeze
+  (`get_tree().paused`), Multiplayer keeps running (menu shows "Game is still running"). The world's `mode`
+  field ("single" | "survival" | "multi") selects this. Pause menu + Options live on a CanvasLayer (layer 10)
+  with `PROCESS_MODE_ALWAYS`; everything in the world pauses (including `world.delay()` timers).
+- **Options menu** (`scripts/options_menu.gd`, values in `scripts/settings.gd`), saved instantly to
+  `user://settings.cfg` (Windows: `%APPDATA%\Godot\app_userdata\Elementalist\settings.cfg`):
+  - *Display:* resolution (1280x720 to 3840x2160, filtered to the monitor), window mode
+    (Windowed / Fullscreen / Exclusive Fullscreen), VSync. The game always renders at 1280x720 and scales.
+    Godot 4.4+ runs the game *embedded* in the editor by default, and an embedded game cannot resize its
+    window ("Embedded window can't be resized"). `Settings.is_embedded()` detects this and skips window
+    changes (the Options screen shows a note). To test resolution/window mode from the editor:
+    Game tab > uncheck "Embed Game on Next Play". Exported builds are unaffected.
+  - *Audio:* Master, Music, Ambient, Sound Effects (VFX), Main Menu / Pause sliders (0-100%, 0 = muted),
+    each with a preview tone. They drive audio buses named `Master`, `Music`, `Ambient`, `VFX`, `Menu`
+    (created at startup). **The game has no sound files yet** - when adding sounds, set each
+    AudioStreamPlayer's `bus` to the matching name and the sliders will control it.
+  - *Controls:* primary + secondary binding (keyboard key or mouse button) for Move Up/Down/Left/Right,
+    Basic Attack, Skill 1, Skill 2, Dodge, Restart Run, Back/Pause. Assigning a key that is already used
+    moves it (one key never triggers two actions). Del clears a slot; each tab has Reset to defaults.
+    The HUD ability bar and on-screen hints show the current bindings.
 
 - **3/4 "2.5D" view** (Pokémon-style): tilted ground plane, standing pixel-art characters with
   shadows, depth sorting, boulders/walls with height, projectiles that fly above the ground.
@@ -76,30 +119,80 @@ in code with `_draw()`. No audio yet.
 
 ## 3. Full ability reference (numbers live in `scripts/elements.gd`)
 
+### Casting - core mechanic (move OR cast, never both)
+Applies to every hero, enemy and the ally. Settings in `Elements.CASTING`; per-ability `"cast"` (wind-up
+seconds) and `"channel"` (seconds) in each ability's data.
+- **Start:** you must be standing still (no movement key held). Otherwise "Stand still to cast" - nothing spent.
+- **Wind-up:** Aether is paid and the cooldown starts immediately; the hero is rooted, a cast bar fills over
+  their head and the ability slot fills. Pressing any movement key **cancels** it ("Cancelled!") - the
+  Aether and cooldown are NOT refunded. Stuns also interrupt.
+- **Dodges / dashes** (Rock Roll, Zephyr Dash, Flowing Step, Tidal Surge's surge): moving during the dash
+  cancels it (stops in place; Tidal Surge leaves no pool). Dodges go toward the cursor.
+- **Channels:** Healing Spring heals only while you keep still (up to 3.5 s); moving breaks the channel.
+- Strict variant: `CASTING.block_start_while_moving = false` -> pressing an ability while moving starts it
+  and cancels it immediately (spending the Aether).
+| Ability | Earth | Wind | Water | Fire |
+|---|---|---|---|---|
+| Basic attack | 0.30 s | 0.10 s | 0.18 s | 0.22 s |
+| Skill 1 | Fissure 0.45 s | Gale Burst 0.20 s | Tidal Surge 0.25 s (+ dash) | Flame Nova 0.40 s |
+| Skill 2 | Stone Wall 0.50 s | Tailwind 0.35 s | Healing Spring 0.40 s + 3.5 s channel | Meteor 0.55 s |
+| Dodge | instant (dash) | instant (dash) | instant (dash) | Blink 0.12 s |
+**Enemies** stop and telegraph every attack (red ring filling at the feet + "!"): Grunt 0.35 s, Spitter
+0.5 s (charges its shot), Brute 0.7 s. Melee hits only land if the target is still in reach when the
+wind-up ends - step away or dodge to make them miss. Stun or heavy knockback interrupts them.
+**Ally** (Penguin Engineer) stops for 0.25 s to throw each bolt.
+
+### Aether (ability energy)
+Lore: Aether is the mythical "fifth element" - the medium through which each hero channels their
+element's power; each element's land holds a spring of Aether used to develop skills.
+Gameplay: every hero has an Aether pool shown under the HP bar (greyish-gold bar labelled "Aether").
+Same values for all classes for now (`Elements.AETHER`):
+| Pool | Start | Regen | Basic attack | Skill 1 | Skill 2 | Dodge (Space) |
+|---|---|---|---|---|---|---|
+| 100 | full | 1 / s | 2 | 20 | 20 | 3 |
+Casting without enough Aether does nothing: the bar flashes red and "Not enough Aether" pops up
+(throttled). Each ability slot in the HUD shows its cost (gold diamond, red when unaffordable).
+Per-class overrides: add `"aether": {"max": .., "regen": .., "costs": {slot: ..}}` to that element's DATA
+entry; `Elements.aether_max/aether_regen/aether_cost(id, ...)` fall back to the defaults.
+Balance note: with these placeholder numbers, rapid basic attacks drain the pool quickly (e.g. Wind Blades
+~9/s x 2 = 18 Aether/s vs 1/s regen) - tune `costs`/`regen` or attack cooldowns together.
+
+### Basic attack ranges (left click)
+All reaches are `BASE_RANGE x range_mult` (`Elements.BASE_RANGE = 85 px`, Earth = the standard x1.0).
+Projectile speeds are multiples of `Elements.AIR_SPEED = 900 px/s` and change linearly over the range;
+projectiles stop exactly at their range (fireballs explode there). Change `BASE_RANGE` to rescale all classes.
+| Class | Range | Reach | Travel |
+|---|---|---|---|
+| Earth | x1.0 | 85 px | instant cone - hits everything in the AoE at once |
+| Air (Wind) | x2.0 | 170 px | starts fastest (900 px/s) and slows to 40% (360) by the end |
+| Fire | x1.5 | ~128 px | slowest, constant 1/3 of Air (~300 px/s); each hit adds a stacking DoT = +10% of the hit's damage over 0.75 s |
+| Water | x2.5 | ~213 px | starts at 0.8x Air (720) and accelerates to 1.1x Air (990) by the end |
+
 ### Earth — Bruiser / Crowd Control (HP 180, speed 150, 30% damage reduction)
 - **Passive – Stalwart:** −30% damage taken, immune to knockback.
-- **Attack – Boulder Smash:** 34 dmg melee cone (85 px, 130°), strong knockback, briefly slows you (wind-up feel).
+- **Attack – Boulder Smash:** 34 dmg melee cone (base range 85 px, 130°) hitting everything inside at once, strong knockback, briefly slows you (wind-up feel).
 - **Skill 1 – Fissure (5 s):** 7 spike eruptions travel along aim line; 22 dmg + 1.6 s stun each.
 - **Skill 2 – Stone Wall (8 s):** 7 rock pillars perpendicular to aim for 7 s. Block enemy movement and enemy projectiles. Small damage + knockback on raise.
 - **Dodge – Rock Roll:** short roll, i-frames.
 
 ### Wind — Skirmisher / Projectile Control (HP 95, speed 265)
 - **Passive – Slipstream:** fastest move speed, 0.6 s dodge cooldown.
-- **Attack – Wind Blades:** hold to fire ~9 blades/s, 7 dmg each, slight spread.
+- **Attack – Wind Blades:** hold to fire ~9 blades/s, 7 dmg each, slight spread; 170 px, fast-then-slowing.
 - **Skill 1 – Gale Burst (4 s):** 170 px shockwave. **Enemy projectiles in range are reflected** (become friendly, ×1.6 dmg/speed). **Friendly projectiles in range (yours and the ally's) are supercharged** (×1.6 dmg/speed, +1 pierce). Enemies knocked back + slowed.
 - **Skill 2 – Tailwind (11 s):** 6 s buff — all friendly projectiles home toward enemies, the ally fires 2× faster, you move +30%.
 - **Dodge – Zephyr Dash:** long, very fast dash with i-frames.
 
 ### Water — Balanced / Support (HP 130, speed 205, 10% damage reduction)
-- **Passive – Flow:** regenerate 3 HP/s while moving.
-- **Attack – Water Lash:** 14 dmg piercing bolt (hits 2 targets), 35% slow 1.2 s.
+- **Passive – Flow:** regenerate 3 HP/s while moving (a nice counterweight to having to stand still to cast).
+- **Attack – Water Lash:** 14 dmg piercing bolt (hits 2 targets), 35% slow 1.2 s; ~213 px, accelerating.
 - **Skill 1 – Tidal Surge (5 s):** dash 240 px dealing 26 dmg + knockback to everything passed through; leaves a healing pool (10 HP/s, 4 s).
-- **Skill 2 – Healing Spring (10 s):** 130 px zone for 3.5 s — heals friendlies 22 HP/s, slows enemies 35%; grants a 30-pt shield to friendlies in range on cast.
+- **Skill 2 – Healing Spring (10 s):** CHANNEL - 130 px zone that lasts while you stand still (up to 3.5 s) — heals friendlies 22 HP/s, slows enemies 35%; grants a 30-pt shield to friendlies in range on cast. Moving breaks it.
 - **Dodge – Flowing Step:** medium slide.
 
 ### Fire — Glass Cannon / AoE (HP 75, speed 210, takes +20% damage)
-- **Passive – Kindling:** all Fire area damage applies burn (3 dps, 2 s) if not already burning harder.
-- **Attack – Fireball:** explodes for 18 dmg in 55 px radius + burn.
+- **Passive – Kindling:** fireball hits add a stacking scorch DoT (+10% of the hit over 0.75 s); Fire's skills
+  apply burn (3 dps, 2 s) if not already burning harder. Stacking DoTs live in `entity.gd` (`apply_dot`, `dots`).
+- **Attack – Fireball:** slow (~300 px/s), ~128 px range, explodes for 18 dmg in 55 px radius (also at max range) + scorch DoT.
 - **Skill 1 – Flame Nova (5 s):** 150 px ring around self, 42 dmg + knockback + burn.
 - **Skill 2 – Meteor (9 s):** telegraphed at cursor (max 420 px), lands after 0.9 s: 85 dmg in 120 px, stun 0.4 s, leaves burning ground (18 dps, 3.5 s).
 - **Dodge – Blink:** instant teleport 160 px, flame burst left behind.
@@ -139,9 +232,14 @@ scenes/Main.tscn       single root node -> scripts/main.gd
 scripts/
   main.gd              input map, screen flow (title -> character select -> game), select screen, autotest
   title_menu.gd        main menu (options list, background, embers); emits chosen(id)
+  options_menu.gd      Options screen (tabs, sliders, rebinding capture); open(from_game) dims the game
+  pause_menu.gd        in-game pause menu (Resume / Options / Return to Main Menu + confirm)
+  settings.gd          all settings (static): defaults, load/save, apply display/audio/bindings
   elements.gd          ALL element stats & ability numbers (data only)
   view.gd              3/4-view constants + drawing helpers (DEPTH, upright(), ellipse(), shadow())
-  rock.gd              terrain with height: boulders + Earth Stone Wall pillars
+  rock.gd              terrain with height: themed boulders/columns (`style`) + Earth Stone Wall pillars
+  arena_theme.gd       stage looks per element: draw_static() (backdrop/floor/decor), draw_fx(), rock_style()
+  theme_fx.gd          draws the stage's animated effects every frame (z_index 1, pauses with the game)
   world.gd             arena, waves, terrain, entity queries, shared ability helpers
   entity.gd            base class: HP, shield, damage, stun/slow/burn/knockback, movement
   player.gd            player; one function per ability: _<element>_<slot>()
@@ -194,6 +292,14 @@ scripts/
 - HUD is on a CanvasLayer (unaffected by screen shake and the ground squash).
 
 ### How to add things
+- **New stage / theme:** add an id to `ArenaTheme.THEMES`, generate its decorations in `_generate()`, and
+  write `_bg_<id>`, `_floor_<id>`, `_standing_<id>`, `_rim_<id>` (+ cases in `update()` / `draw_fx()`).
+  To give a stage its own ground hazards later (e.g. lava pools that burn), read `theme.pools` in world.gd.
+- **New game mode (Single Player / Multiplayer):** create the world with `w.mode = "single"` or `"multi"`;
+  the pause menu then works automatically (freezing per `MODE_FREEZES`).
+- **New rebindable action:** add it to `Settings.ACTIONS` + `Settings.DEFAULT_BINDINGS`; it appears in the
+  Controls tab automatically. Read it with `Input.is_action_pressed("<name>")`.
+- **New sound:** AudioStreamPlayer with `bus = "VFX"` (or Music / Ambient / Menu).
 - **Wire up a main-menu option:** in `title_menu.gd` set the option's `"enabled": true`, then handle its id
   in `main.gd` -> `_on_title_chosen()`.
 - **New ability / rebalance:** edit numbers in `elements.gd`; logic in `player.gd` `_<element>_<slot>()`.

@@ -13,10 +13,29 @@ No plugins needed. The game uses a Pokémon-style 3/4 view; character sprite she
 
 ## Menus
 The game opens on the **main menu**: Single Player, Survival, Multiplayer, Options, Exit.
-**Survival** leads to character select and the demo arena; Single Player, Multiplayer and
-Options are placeholders for now. Use W/S or arrows + Enter, or the mouse. Esc goes back.
+**Survival** leads to character select and the demo arena; **Options** sets resolution,
+window mode, VSync, five volume sliders and custom key bindings (saved automatically).
+Single Player and Multiplayer are placeholders for now. Use W/S or arrows + Enter, or the mouse. Esc goes back.
 
-## Controls
+## Core rule: move OR cast
+You can't move and use abilities at the same time. **Stand still** to start an attack, skill or dodge;
+pressing a movement key while it's winding up (cast bar over your head), while dodging, or while
+channeling (Healing Spring) **cancels** it - the Aether and cooldown are still spent. Enemies follow the
+same rule: watch for the red ring + "!" and step out of reach before it fills.
+
+## Aether
+Abilities cost **Aether**, the greyish-gold bar under your HP (100 max, starts full, +1 per second).
+Basic attack 2 - Skill 1 20 - Skill 2 20 - Dodge 3. Each ability slot shows its cost.
+
+## Stages
+Each element fights in its own Survival stage: **Earth** - Sunbaked Canyon, **Wind** - Cloudtop
+Sanctuary, **Water** - Tidepool Shore, **Fire** - Molten Caldera.
+
+## Pause menu
+Press **Esc** (or your Back / Pause key) in game: **Resume Game**, **Options**, **Return to Main Menu**
+(with confirmation). The game freezes while paused.
+
+## Controls (defaults - rebind them in Options > Controls)
 | Action | Keys |
 |---|---|
 | Move | WASD / arrow keys |
@@ -26,7 +45,7 @@ Options are placeholders for now. Use W/S or arrows + Enter, or the mouse. Esc g
 | Skill 2 | E / L |
 | Dodge | Space / Shift |
 | Restart run | R |
-| Back to element select | Esc |
+| Pause menu (in game) / back (menus) | Esc |
 
 ## The four elements
 | | Earth | Wind | Water | Fire |

@@ -12,7 +12,7 @@ const OPTIONS := [
 	{"id": "single", "label": "Single Player", "enabled": false, "hint": "Story campaign - coming soon"},
 	{"id": "survival", "label": "Survival", "enabled": true, "hint": "Choose your element and survive the waves"},
 	{"id": "multi", "label": "Multiplayer", "enabled": false, "hint": "Play with friends - coming soon"},
-	{"id": "options", "label": "Options", "enabled": false, "hint": "Settings - coming soon"},
+	{"id": "options", "label": "Options", "enabled": true, "hint": "Resolution, audio levels and key bindings"},
 	{"id": "exit", "label": "Exit", "enabled": true, "hint": "Close the game"},
 ]
 ## Accent per option, cycling through the four element colors (Exit = spire violet).
@@ -77,11 +77,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_activate(selected)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
-		var i := _item_at(event.position)
+		var i := _item_at(get_local_mouse_position())
 		if i >= 0:
 			selected = i
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var i := _item_at(event.position)
+		var i := _item_at(get_local_mouse_position())
 		if i >= 0:
 			selected = i
 			_activate(i)

@@ -22,6 +22,15 @@ var slow_time := 0.0
 var burn_dps := 0.0
 var burn_time := 0.0
 var height := 26.0 # how high above the ground it flies (screen px)
+## Range-limited travel (basic attacks): flies exactly `max_range`, speed changing linearly
+## from speed_start to speed_end over that distance. max_range = 0 -> old behaviour (vel + life).
+var max_range := 0.0
+var speed_start := 0.0
+var speed_end := 0.0
+var traveled := 0.0
+## Stacking DoT applied to everything this projectile damages (Fire's Kindling).
+var dot_frac := 0.0
+var dot_time := 0.0
 var boosted := false
 var reflected := false
 var _hit := {}
@@ -42,6 +51,7 @@ func configure(w, cfg: Dictionary) -> void:
 func reflect(from_pos: Vector2, mult: float, new_color: Color) -> void:
 	team = "player"
 	reflected = true
+	max_range = 0.0
 	var dir := (position - from_pos).normalized()
 	if dir == Vector2.ZERO:
 		dir = -vel.normalized()
@@ -55,9 +65,12 @@ func reflect(from_pos: Vector2, mult: float, new_color: Color) -> void:
 func boost(mult: float) -> void:
 	boosted = true
 	vel *= mult
+	speed_start *= mult
+	speed_end *= mult
 	damage *= mult
 	pierce += 1
 	life *= 1.2
+	max_range *= 1.2
 
 
 func _process(delta: float) -> void:
@@ -70,6 +83,14 @@ func _process(delta: float) -> void:
 		if t:
 			var want: float = vel.angle_to(t.position - position)
 			vel = vel.rotated(clamp(want, -7.0 * delta, 7.0 * delta))
+	if max_range > 0.0:
+		var spd := lerpf(speed_start, speed_end, clampf(traveled / max_range, 0.0, 1.0))
+		vel = vel.normalized() * spd
+		traveled += spd * delta
+		if traveled >= max_range: # reached the end of its range
+			position += vel * delta * (1.0 - (traveled - max_range) / maxf(spd * delta, 0.001))
+			finish()
+			return
 	position += vel * delta
 	if life <= 0.0 or not world.arena.has_point(position):
 		finish()
@@ -88,6 +109,7 @@ func _process(delta: float) -> void:
 				finish()
 				return
 			t.take_damage(damage, position - vel.normalized() * 10.0, knockback)
+			if dot_frac > 0.0 and not t.dead: t.apply_dot(damage * dot_frac, dot_time)
 			if stun > 0.0: t.apply_stun(stun)
 			if slow > 0.0: t.apply_slow(slow, slow_time)
 			if burn_dps > 0.0: t.apply_burn(burn_dps, burn_time)
@@ -104,7 +126,12 @@ func finish() -> void:
 	_done = true
 	if explode_radius > 0.0:
 		var tgt := "enemy" if team == "player" else "friendly"
-		world.damage_area(position, explode_radius, damage, tgt, knockback, stun, slow, slow_time, burn_dps, burn_time)
+		var hits: Array = world.damage_area(position, explode_radius, damage, tgt, knockback, stun, slow, slow_time,
+			burn_dps, burn_time, dot_frac <= 0.0)
+		if dot_frac > 0.0:
+			for t in hits:
+				if not t.dead:
+					t.apply_dot(damage * dot_frac, dot_time)
 		world.spawn_effect({"kind": "burst", "pos": position, "radius": explode_radius, "color": color, "dur": 0.25})
 		world.shake(1.5)
 	queue_free()

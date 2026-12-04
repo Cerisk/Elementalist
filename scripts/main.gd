@@ -1,7 +1,8 @@
 extends Node2D
 ## Entry point: sets up input bindings and the screen flow:
 ##   title (main menu, title_menu.gd) -> "menu" (character select) -> "game" (world.gd)
-## Esc goes back one step (game -> character select -> main menu).
+## In game, the Pause key (Esc by default) opens the pause menu (pause_menu.gd):
+##   Resume Game / Options / Return to Main Menu. On menus, Esc goes back one step.
 ##
 ## Run with  `godot --path . -- --autotest`  to have each element play
 ## itself for a few seconds and print a report (useful for CI / AI agents).
@@ -9,9 +10,20 @@ extends Node2D
 const Elements = preload("res://scripts/elements.gd")
 const World = preload("res://scripts/world.gd")
 const TitleMenu = preload("res://scripts/title_menu.gd")
+const OptionsMenu = preload("res://scripts/options_menu.gd")
+const Settings = preload("res://scripts/settings.gd")
+const PauseMenu = preload("res://scripts/pause_menu.gd")
 
-var state := "title" # title | menu (character select) | game
+## Does opening the pause menu freeze the game in this mode? (multiplayer keeps running)
+const MODE_FREEZES := {"single": true, "survival": true, "multi": false}
+const MODE_NAMES := {"single": "Single Player", "survival": "Survival", "multi": "Multiplayer"}
+
+var state := "title" # title | options | menu (character select) | game
 var title
+var options
+var pause_menu
+var ui_layer: CanvasLayer # options + pause menu draw above the game and its HUD
+var options_from_pause := false
 var selected := 0
 var world = null
 var _t := 0.0
@@ -25,39 +37,30 @@ const TEST_SECONDS := 14.0
 
 
 func _ready() -> void:
-	_setup_input()
+	Settings.load_and_apply() # input bindings, audio buses, window size (scripts/settings.gd)
 	for id in Elements.ORDER:
 		_portraits[id] = load(Elements.DATA[id]["portrait"])
 	title = TitleMenu.new()
 	title.chosen.connect(_on_title_chosen)
 	add_child(title)
+	ui_layer = CanvasLayer.new()
+	ui_layer.layer = 10
+	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(ui_layer)
+	options = OptionsMenu.new()
+	options.closed.connect(_on_options_closed)
+	ui_layer.add_child(options)
+	pause_menu = PauseMenu.new()
+	pause_menu.resume_requested.connect(resume_game)
+	pause_menu.options_requested.connect(_on_pause_options)
+	pause_menu.main_menu_requested.connect(_on_pause_main_menu)
+	ui_layer.add_child(pause_menu)
 	if "--charselect" in OS.get_cmdline_user_args():
 		_show_character_select()
 	if "--autotest" in OS.get_cmdline_user_args():
 		autotest = true
 		print("[autotest] starting")
 		_start_test(0)
-
-
-func _setup_input() -> void:
-	var keys := {
-		"move_up": [KEY_W, KEY_UP], "move_down": [KEY_S, KEY_DOWN],
-		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
-		"attack": [KEY_J], "skill_1": [KEY_Q, KEY_K], "skill_2": [KEY_E, KEY_L],
-		"dodge": [KEY_SPACE, KEY_SHIFT], "restart": [KEY_R], "back": [KEY_ESCAPE],
-	}
-	for action in keys:
-		if not InputMap.has_action(action):
-			InputMap.add_action(action)
-		for k in keys[action]:
-			var ev := InputEventKey.new()
-			ev.physical_keycode = k
-			InputMap.action_add_event(action, ev)
-	var mouse := {"attack": MOUSE_BUTTON_LEFT, "skill_1": MOUSE_BUTTON_RIGHT}
-	for action in mouse:
-		var mb := InputEventMouseButton.new()
-		mb.button_index = mouse[action]
-		InputMap.action_add_event(action, mb)
 
 
 # ------------------------------------------------------------------ flow
@@ -67,6 +70,11 @@ func _on_title_chosen(id: String) -> void:
 	match id:
 		"survival":
 			_show_character_select()
+		"options":
+			title.visible = false
+			state = "options"
+			options.open()
+			queue_redraw()
 		"exit":
 			get_tree().quit()
 		_:
@@ -90,15 +98,63 @@ func start_world(w) -> void:
 	if world and is_instance_valid(world):
 		world.queue_free()
 	world = w
-	world.exit_to_menu.connect(_back_to_menu)
+	world.pause_requested.connect(pause_game)
 	add_child(world)
 	state = "game"
 	queue_redraw()
 
 
+# ------------------------------------------------------------------ pause menu
+
+func pause_game() -> void:
+	if state != "game" or world == null or options.visible:
+		return
+	if pause_menu.visible:
+		# only reachable in modes that keep running (multiplayer): the pause key toggles the menu
+		if pause_menu.confirming:
+			pause_menu.confirming = false
+		else:
+			resume_game()
+		return
+	var freezes: bool = MODE_FREEZES.get(world.mode, true)
+	get_tree().paused = freezes
+	var sub := "%s  -  %s  -  %s  -  Wave %d / %d" % [MODE_NAMES.get(world.mode, ""), world.theme.display_name(), world.player.el["name"],
+		max(world.wave_idx + 1, 1), world.WAVES.size()]
+	pause_menu.open(sub, freezes)
+
+
+func resume_game() -> void:
+	pause_menu.close()
+	get_tree().paused = false
+
+
+func _on_pause_options() -> void:
+	pause_menu.visible = false
+	options_from_pause = true
+	options.open(true)
+
+
+func _on_options_closed() -> void:
+	if options_from_pause:
+		options_from_pause = false
+		pause_menu.visible = true # back to the pause menu (game stays frozen)
+	else:
+		_show_title()
+
+
+func _on_pause_main_menu() -> void:
+	pause_menu.close()
+	get_tree().paused = false
+	if world and is_instance_valid(world):
+		world.queue_free()
+	world = null
+	_show_title()
+
+
 func _start_game(id: String) -> void:
 	var w = World.new()
 	w.element_id = id
+	w.mode = "survival" # the only playable mode so far (Single Player / Multiplayer: TODO)
 	start_world(w)
 
 
@@ -132,11 +188,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_SPACE, KEY_KP_ENTER: _start_game(Elements.ORDER[selected])
 			KEY_ESCAPE: _show_title()
 	elif event is InputEventMouseMotion:
-		var i := _card_at(event.position)
+		var i := _card_at(get_local_mouse_position())
 		if i >= 0:
 			selected = i
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var i := _card_at(event.position)
+		var i := _card_at(get_local_mouse_position())
 		if i >= 0:
 			_start_game(Elements.ORDER[i])
 
@@ -229,14 +285,14 @@ func _draw() -> void:
 		draw_multiline_string(font, Vector2(x, p.position.y + 28), el["bio"], HORIZONTAL_ALIGNMENT_LEFT, w, 16, -1, INK)
 		draw_string(font, Vector2(x, p.position.y + 84), el["role"], HORIZONTAL_ALIGNMENT_LEFT, w, 14, ink_el)
 		var stats := [["HP", el["max_hp"] / 180.0], ["Speed", el["move_speed"] / 265.0],
-			["Defense", (el["defense"] + 0.2) / 0.5]]
+			["Defense", (el["defense"] + 0.2) / 0.5], ["Range", el["attack"]["range_mult"] / 2.5]]
 		for s in stats.size():
 			var y := p.position.y + 98 + s * 19
 			draw_string(font, Vector2(x, y + 10), stats[s][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK)
 			draw_rect(Rect2(x + 64, y + 1, w - 64, 10), Color(0.17, 0.21, 0.29))
 			draw_rect(Rect2(x + 64, y + 1, (w - 64) * clamp(stats[s][1], 0.05, 1.0), 10), tab_c)
 			draw_rect(Rect2(x + 64, y + 1, w - 64, 10), Color(0, 0, 0, 0.45), false, 1.0)
-		var ay := p.position.y + 176
+		var ay := p.position.y + 193
 		for slot in ["attack", "skill_1", "skill_2"]:
 			draw_string(font, Vector2(x, ay), "- " + el[slot]["name"], HORIZONTAL_ALIGNMENT_LEFT, w, 14, INK)
 			ay += 18
@@ -247,7 +303,18 @@ func _draw() -> void:
 	_panel(prompt)
 	draw_string(font, Vector2(prompt.position.x + 28, prompt.position.y + 39), "Which path will you choose?", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, INK)
 	draw_string(font, Vector2(prompt.position.x + 600, prompt.position.y + 25), "Click a character, or A/D + Enter  (1-4 to pick)  -  Esc: main menu", HORIZONTAL_ALIGNMENT_RIGHT, 572, 13, Color(INK, 0.75))
-	draw_string(font, Vector2(prompt.position.x + 600, prompt.position.y + 44), "In game: WASD move - mouse aim - LMB attack - RMB/Q skill 1 - E skill 2 - Space dodge", HORIZONTAL_ALIGNMENT_RIGHT, 572, 12, Color(INK, 0.6))
+	draw_string(font, Vector2(prompt.position.x + 600, prompt.position.y + 44), _controls_hint(), HORIZONTAL_ALIGNMENT_RIGHT, 572, 12, Color(INK, 0.6))
+
+
+## One-line summary of the current key bindings (follows Options > Controls).
+func _controls_hint() -> String:
+	var move := "".join([Settings.primary_label("move_up"), Settings.primary_label("move_left"),
+		Settings.primary_label("move_down"), Settings.primary_label("move_right")])
+	if move.length() > 4:
+		move = "/".join([Settings.primary_label("move_up"), Settings.primary_label("move_left"),
+			Settings.primary_label("move_down"), Settings.primary_label("move_right")])
+	return "In game: %s move - mouse aim - %s attack - %s skill 1 - %s skill 2 - %s dodge" % [move,
+		Settings.primary_label("attack"), Settings.primary_label("skill_1"), Settings.primary_label("skill_2"), Settings.primary_label("dodge")]
 
 
 # ------------------------------------------------------------------ autotest

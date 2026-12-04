@@ -12,9 +12,12 @@ const FIRE_EVERY := 1.0
 const RANGE := 460.0
 const REVIVE_TIME := 6.0
 const DISPLAY_NAME := "Engineer"
+const WINDUP := 0.25 # stops moving to throw (same casting rule as everyone)
 
 var player
 var shoot_cd := 0.5
+var windup_t := 0.0
+var windup_target = null
 var downed_t := 0.0
 
 
@@ -54,6 +57,22 @@ func _process(delta: float) -> void:
 	var mult := status_tick(delta)
 	if dead:
 		return
+	# winding up a throw: rooted (stun interrupts)
+	if windup_t > 0.0:
+		if mult <= 0.0:
+			windup_t = 0.0
+		else:
+			windup_t -= delta
+			cast_t = 0.12
+			if windup_t <= 0.0 and is_instance_valid(windup_target) and not windup_target.dead:
+				var dir: Vector2 = (windup_target.position - position).normalized()
+				world.spawn_projectile({"team": "player", "pos": position + dir * 16.0, "vel": dir * 600.0,
+					"damage": 10.0, "radius": 4.0, "life": 1.0, "color": Color(0.78, 0.82, 0.88), "shape": "bolt", "height": 14.0})
+		move_with(Vector2.ZERO, delta)
+		if is_instance_valid(windup_target):
+			update_anim(delta, Vector2.ZERO, windup_target.position - position)
+		queue_redraw()
+		return
 	# follow the player, staying a little behind and to the side
 	var vel := Vector2.ZERO
 	if is_instance_valid(player) and not player.dead:
@@ -64,16 +83,14 @@ func _process(delta: float) -> void:
 	move_with(vel * mult, delta)
 	var face_to = world.nearest_enemy(position, RANGE)
 	update_anim(delta, vel * mult, (face_to.position - position) if face_to else vel)
-	# shoot
+	# throw: stop first, then wind up
 	shoot_cd -= delta * (2.0 if world.tailwind_active() else 1.0)
 	if mult > 0.0 and shoot_cd <= 0.0:
 		var t = world.nearest_enemy(position, RANGE)
 		if t:
 			shoot_cd = FIRE_EVERY
-			cast_t = 0.18
-			var dir: Vector2 = (t.position - position).normalized()
-			world.spawn_projectile({"team": "player", "pos": position + dir * 16.0, "vel": dir * 600.0,
-				"damage": 10.0, "radius": 4.0, "life": 1.0, "color": Color(0.78, 0.82, 0.88), "shape": "bolt", "height": 14.0})
+			windup_t = WINDUP / (2.0 if world.tailwind_active() else 1.0)
+			windup_target = t
 	queue_redraw()
 
 
