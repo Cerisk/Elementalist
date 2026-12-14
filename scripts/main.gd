@@ -13,6 +13,7 @@ const TitleMenu = preload("res://scripts/title_menu.gd")
 const OptionsMenu = preload("res://scripts/options_menu.gd")
 const Settings = preload("res://scripts/settings.gd")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
+const Audio = preload("res://scripts/audio.gd")
 
 ## Does opening the pause menu freeze the game in this mode? (multiplayer keeps running)
 const MODE_FREEZES := {"single": true, "survival": true, "multi": false}
@@ -38,6 +39,8 @@ const TEST_SECONDS := 14.0
 
 func _ready() -> void:
 	Settings.load_and_apply() # input bindings, audio buses, window size (scripts/settings.gd)
+	add_child(Audio.new()) # music + menu sounds (scripts/audio.gd)
+	get_tree().set_auto_accept_quit(false) # closing the window goes through _quit() too
 	for id in Elements.ORDER:
 		_portraits[id] = load(Elements.DATA[id]["portrait"])
 	title = TitleMenu.new()
@@ -61,6 +64,8 @@ func _ready() -> void:
 		autotest = true
 		print("[autotest] starting")
 		_start_test(0)
+	elif state != "game":
+		Audio.play_track("menu")
 
 
 # ------------------------------------------------------------------ flow
@@ -76,9 +81,22 @@ func _on_title_chosen(id: String) -> void:
 			options.open()
 			queue_redraw()
 		"exit":
-			get_tree().quit()
+			_quit()
 		_:
 			pass # single / multi / options: not implemented yet
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit()
+
+
+## Stop the music first and give the audio thread a moment to let go of it before quitting
+## (quitting mid-stream makes Godot report a leaked AudioStream at exit).
+func _quit() -> void:
+	Audio.stop_all()
+	await get_tree().create_timer(0.1, true).timeout
+	get_tree().quit()
 
 
 func _show_character_select() -> void:
@@ -101,6 +119,7 @@ func start_world(w) -> void:
 	world.pause_requested.connect(pause_game)
 	add_child(world)
 	state = "game"
+	Audio.play_track("cave") # demo level ambience
 	queue_redraw()
 
 
@@ -121,11 +140,13 @@ func pause_game() -> void:
 	var sub := "%s  -  %s  -  %s  -  Wave %d / %d" % [MODE_NAMES.get(world.mode, ""), world.theme.display_name(), world.player.el["name"],
 		max(world.wave_idx + 1, 1), world.WAVES.size()]
 	pause_menu.open(sub, freezes)
+	Audio.play_over("pause") # the cave ambience is held and resumes where it left off
 
 
 func resume_game() -> void:
 	pause_menu.close()
 	get_tree().paused = false
+	Audio.resume_held()
 
 
 func _on_pause_options() -> void:
@@ -148,6 +169,7 @@ func _on_pause_main_menu() -> void:
 	if world and is_instance_valid(world):
 		world.queue_free()
 	world = null
+	Audio.play_track("menu")
 	_show_title()
 
 
@@ -163,6 +185,7 @@ func _back_to_menu() -> void:
 		world.queue_free()
 	world = null
 	state = "menu"
+	Audio.play_track("menu")
 	queue_redraw()
 
 
@@ -178,23 +201,39 @@ func _unhandled_input(event: InputEvent) -> void:
 	if state != "menu":
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		# menu sounds: left / previous = wind ("up"), right / next = water ("down")
 		match event.physical_keycode:
-			KEY_LEFT, KEY_A: selected = (selected + 3) % 4
-			KEY_RIGHT, KEY_D: selected = (selected + 1) % 4
-			KEY_1: selected = 0
-			KEY_2: selected = 1
-			KEY_3: selected = 2
-			KEY_4: selected = 3
-			KEY_ENTER, KEY_SPACE, KEY_KP_ENTER: _start_game(Elements.ORDER[selected])
-			KEY_ESCAPE: _show_title()
+			KEY_LEFT, KEY_A: _select_card((selected + 3) % 4, "up")
+			KEY_RIGHT, KEY_D: _select_card((selected + 1) % 4, "down")
+			KEY_1: _select_card(0)
+			KEY_2: _select_card(1)
+			KEY_3: _select_card(2)
+			KEY_4: _select_card(3)
+			KEY_ENTER, KEY_SPACE, KEY_KP_ENTER:
+				Audio.ui("select")
+				_start_game(Elements.ORDER[selected])
+			KEY_ESCAPE:
+				Audio.ui("back")
+				_show_title()
 	elif event is InputEventMouseMotion:
 		var i := _card_at(get_local_mouse_position())
 		if i >= 0:
-			selected = i
+			_select_card(i)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var i := _card_at(get_local_mouse_position())
 		if i >= 0:
+			Audio.ui("select")
 			_start_game(Elements.ORDER[i])
+
+
+## Move the character-select highlight; plays the wind/water menu sound when it changes.
+func _select_card(i: int, sound := "") -> void:
+	if i == selected:
+		return
+	if sound == "":
+		sound = "up" if i < selected else "down"
+	selected = i
+	Audio.ui(sound)
 
 
 ## Column for each character on the select screen (portrait + tab + info panel).
@@ -346,4 +385,5 @@ func _autotest_tick(delta: float) -> void:
 		_start_test(test_index + 1)
 	else:
 		print("[autotest] done")
-		get_tree().quit()
+		autotest = false
+		_quit()

@@ -7,9 +7,9 @@ extends RefCounted
 ##   (Windows: %APPDATA%\Godot\app_userdata\Elementalist\settings.cfg).
 ## * Everything is static, so any script can `preload("res://scripts/settings.gd")` and read it.
 ##
-## AUDIO: the game has no sound files yet. These buses are created at startup so that future
-## sounds just need their AudioStreamPlayer's `bus` set to one of the names below
-## ("Music", "Ambient", "VFX", "Menu"); the sliders then control them automatically.
+## AUDIO: these buses are created at startup; a sound just sets its AudioStreamPlayer's `bus` to one
+## of the names below ("Music", "Ambient", "VFX", "Menu") and the sliders control it automatically.
+## Menu/pause music and menu sounds use "Menu", the stage ambience uses "Ambient" (see audio.gd).
 
 const PATH := "user://settings.cfg"
 

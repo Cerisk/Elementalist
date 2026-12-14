@@ -15,6 +15,8 @@ signal resume_requested
 signal options_requested
 signal main_menu_requested
 
+const Audio = preload("res://scripts/audio.gd")
+
 const OPTIONS := [
 	{"id": "resume", "label": "Resume Game"},
 	{"id": "options", "label": "Options"},
@@ -85,7 +87,9 @@ func _item_at(m: Vector2) -> int:
 
 
 func _activate(i: int) -> void:
-	match _items()[i]["id"]:
+	var id: String = _items()[i]["id"]
+	Audio.ui("back" if id == "confirm_no" else "select")
+	match id:
 		"resume":
 			resume_requested.emit()
 		"options":
@@ -106,6 +110,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var n := _items().size()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE or event.is_action_pressed("back"):
+			Audio.ui("back")
 			if confirming:
 				confirming = false
 				selected = 2
@@ -115,14 +120,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			match event.physical_keycode:
 				KEY_UP, KEY_W:
 					selected = (selected + n - 1) % n
+					Audio.ui("up")
 				KEY_DOWN, KEY_S:
 					selected = (selected + 1) % n
+					Audio.ui("down")
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					_activate(selected)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		var i := _item_at(get_local_mouse_position())
-		if i >= 0:
+		if i >= 0 and i != selected:
+			Audio.ui("up" if i < selected else "down")
 			selected = i
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		# act on release, so the click can't also trigger an attack when the game resumes

@@ -31,6 +31,11 @@ Basic attack 2 - Skill 1 20 - Skill 2 20 - Dodge 3. Each ability slot shows its 
 Each element fights in its own Survival stage: **Earth** - Sunbaked Canyon, **Wind** - Cloudtop
 Sanctuary, **Water** - Tidepool Shore, **Fire** - Molten Caldera.
 
+## Audio
+Placeholder 8-bit music: a main menu theme, a faster pause theme, and a faint cave ambience in
+the stages. Menus have elemental sounds: up = wind, down = water, select = earth, back = fire.
+Volumes: Options > Audio ("Main Menu / Pause" for menu music and sounds, "Ambient" for the stage).
+
 ## Pause menu
 Press **Esc** (or your Back / Pause key) in game: **Resume Game**, **Options**, **Return to Main Menu**
 (with confirmation). The game freezes while paused.

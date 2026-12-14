@@ -75,8 +75,8 @@ includes an AI Penguin Engineer ally so those mechanics are already testable.
     Game tab > uncheck "Embed Game on Next Play". Exported builds are unaffected.
   - *Audio:* Master, Music, Ambient, Sound Effects (VFX), Main Menu / Pause sliders (0-100%, 0 = muted),
     each with a preview tone. They drive audio buses named `Master`, `Music`, `Ambient`, `VFX`, `Menu`
-    (created at startup). **The game has no sound files yet** - when adding sounds, set each
-    AudioStreamPlayer's `bus` to the matching name and the sliders will control it.
+    (created at startup). Menu/pause music and menu sounds use `Menu`, the level ambience uses
+    `Ambient`; new sounds just set their AudioStreamPlayer's `bus` to the matching name.
   - *Controls:* primary + secondary binding (keyboard key or mouse button) for Move Up/Down/Left/Right,
     Basic Attack, Skill 1, Skill 2, Dodge, Restart Run, Back/Pause. Assigning a key that is already used
     moves it (one key never triggers two actions). Del clears a slot; each tab has Reset to defaults.
@@ -113,7 +113,24 @@ includes an AI Penguin Engineer ally so those mechanics are already testable.
 - Headless self-test mode (`-- --autotest`).
 
 Characters use generated pixel-art sprite sheets; enemies, terrain and effects are still drawn
-in code with `_draw()`. No audio yet.
+in code with `_draw()`.
+
+**Audio (placeholder, 8-bit dark fantasy)** - `scripts/audio.gd`, files in `assets/audio/`:
+
+| When | File | Bus | Notes |
+|---|---|---|---|
+| Title, character select, Options | `music/main_menu.wav` | Menu | 40 s loop, four sections: wind, water, earth, fire |
+| Pause menu (and Options opened from it) | `music/pause_menu.wav` | Menu | 14 s loop, faster/brighter; the level ambience is paused underneath and resumes where it left off |
+| In a stage (all four for now) | `music/cave_ambient.wav` | Ambient | 48 s loop, faint cave tune + wind + drips |
+| Menu: up / previous | `ui/move_up_wind.wav` | Menu | wind |
+| Menu: down / next | `ui/move_down_water.wav` | Menu | water |
+| Menu: OK / select | `ui/select_earth.wav` | Menu | earth |
+| Menu: back / Esc | `ui/back_fire.wav` | Menu | fire |
+
+Tracks cross-fade (0.6 s). Menu sounds are only triggered from menu code (title, character select,
+pause, options), never in gameplay; mouse hover plays up/down by direction. Loops are set in each
+music file's `.import` (`edit/loop_mode=2`). The source synth is kept in the project files
+(`audio/placeholder/make_audio.py`).
 
 ---
 
@@ -235,6 +252,7 @@ scripts/
   options_menu.gd      Options screen (tabs, sliders, rebinding capture); open(from_game) dims the game
   pause_menu.gd        in-game pause menu (Resume / Options / Return to Main Menu + confirm)
   settings.gd          all settings (static): defaults, load/save, apply display/audio/bindings
+  audio.gd             music/ambience cross-fades + menu sounds; static API: play_track(), play_over(), resume_held(), ui()
   elements.gd          ALL element stats & ability numbers (data only)
   view.gd              3/4-view constants + drawing helpers (DEPTH, upright(), ellipse(), shadow())
   rock.gd              terrain with height: themed boulders/columns (`style`) + Earth Stone Wall pillars
@@ -299,7 +317,8 @@ scripts/
   the pause menu then works automatically (freezing per `MODE_FREEZES`).
 - **New rebindable action:** add it to `Settings.ACTIONS` + `Settings.DEFAULT_BINDINGS`; it appears in the
   Controls tab automatically. Read it with `Input.is_action_pressed("<name>")`.
-- **New sound:** AudioStreamPlayer with `bus = "VFX"` (or Music / Ambient / Menu).
+- **New sound:** AudioStreamPlayer with `bus = "VFX"` (or Music / Ambient / Menu). New music track: add it to
+  `Audio.TRACKS` in `audio.gd` and set `edit/loop_mode=2` in its `.import`; a new menu sound goes in `UI_SOUNDS`.
 - **Wire up a main-menu option:** in `title_menu.gd` set the option's `"enabled": true`, then handle its id
   in `main.gd` -> `_on_title_chosen()`.
 - **New ability / rebalance:** edit numbers in `elements.gd`; logic in `player.gd` `_<element>_<slot>()`.
@@ -321,7 +340,7 @@ scripts/
 8. **Save system, menus, settings, controller support.**
 
 ## 6. Known demo limitations
-- Character sprites are simple generated pixel art (3-frame walk); enemies/terrain are code-drawn. No audio.
+- Character sprites are simple generated pixel art (3-frame walk); enemies/terrain are code-drawn. Audio is placeholder (menus + ambience only, no combat SFX yet).
 - Single arena, fixed camera, no progression between runs.
 - Balance is first-pass; autotest shows all four elements can clear all 3 waves, but Fire/Wind are riskier (by design).
 - Menu layout is hard-coded for 4 elements.

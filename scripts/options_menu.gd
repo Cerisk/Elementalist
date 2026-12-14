@@ -10,6 +10,8 @@ extends Node2D
 
 signal closed
 
+const Audio = preload("res://scripts/audio.gd")
+
 const Settings = preload("res://scripts/settings.gd")
 
 const TABS := ["Display", "Audio", "Controls"]
@@ -167,6 +169,7 @@ func _adjust(r: int, d: int) -> void:
 				Settings.vsync = not Settings.vsync
 			Settings.apply_display()
 			Settings.save()
+			Audio.ui("select")
 		1:
 			var bus: String = Settings.BUSES[r]["bus"]
 			Settings.set_volume(bus, Settings.volumes[bus] + d * 5)
@@ -177,8 +180,12 @@ func _adjust(r: int, d: int) -> void:
 
 func _activate(r: int) -> void:
 	if _is_back(r):
+		Audio.ui("back")
 		close()
-	elif _is_reset(r):
+		return
+	if _is_reset(r) or tab != 0: # Display-tab values play it themselves in _adjust()
+		Audio.ui("select")
+	if _is_reset(r):
 		match tab:
 			0: Settings.reset_display()
 			1: Settings.reset_audio()
@@ -230,14 +237,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		match event.physical_keycode:
 			KEY_ESCAPE:
+				Audio.ui("back")
 				close()
 			KEY_TAB:
 				tab = (tab + (-1 if event.shift_pressed else 1) + TABS.size()) % TABS.size()
 				row = 0
+				Audio.ui("select")
 			KEY_UP, KEY_W:
 				row = (row + _row_count() - 1) % _row_count()
+				Audio.ui("up")
 			KEY_DOWN, KEY_S:
 				row = (row + 1) % _row_count()
+				Audio.ui("down")
 			KEY_LEFT, KEY_A:
 				_adjust(row, -1)
 			KEY_RIGHT, KEY_D:
@@ -265,6 +276,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _hover(m: Vector2) -> void:
+	var before := row
+	_hover_row(m)
+	if row != before:
+		Audio.ui("up" if row < before else "down")
+
+
+func _hover_row(m: Vector2) -> void:
 	for i in _item_count():
 		if _row_rect(i).grow(4).has_point(m):
 			row = i
@@ -282,6 +300,8 @@ func _hover(m: Vector2) -> void:
 func _click(m: Vector2) -> void:
 	for i in TABS.size():
 		if _tab_rect(i).has_point(m):
+			if tab != i:
+				Audio.ui("select")
 			tab = i
 			row = 0
 			return
@@ -289,6 +309,7 @@ func _click(m: Vector2) -> void:
 		_activate(_item_count())
 		return
 	if _back_rect().has_point(m):
+		Audio.ui("back")
 		close()
 		return
 	for i in _item_count():

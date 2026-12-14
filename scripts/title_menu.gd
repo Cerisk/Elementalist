@@ -8,6 +8,8 @@ extends Node2D
 
 signal chosen(id: String)
 
+const Audio = preload("res://scripts/audio.gd")
+
 const OPTIONS := [
 	{"id": "single", "label": "Single Player", "enabled": false, "hint": "Story campaign - coming soon"},
 	{"id": "survival", "label": "Survival", "enabled": true, "hint": "Choose your element and survive the waves"},
@@ -71,14 +73,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.physical_keycode:
 			KEY_UP, KEY_W:
 				selected = (selected + OPTIONS.size() - 1) % OPTIONS.size()
+				Audio.ui("up")
 			KEY_DOWN, KEY_S:
 				selected = (selected + 1) % OPTIONS.size()
+				Audio.ui("down")
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 				_activate(selected)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		var i := _item_at(get_local_mouse_position())
-		if i >= 0:
+		if i >= 0 and i != selected:
+			Audio.ui("up" if i < selected else "down")
 			selected = i
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var i := _item_at(get_local_mouse_position())
@@ -90,6 +95,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _activate(i: int) -> void:
 	var opt: Dictionary = OPTIONS[i]
+	Audio.ui("select")
 	if not opt["enabled"]:
 		_toast = "%s is coming soon!" % opt["label"]
 		_toast_t = 2.0
